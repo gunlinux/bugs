@@ -56,6 +56,9 @@ docker run -p 9000:9000 -v bugs-data:/data bugs
 # Build frontend
 cd frontend && bun install --frozen-lockfile && bun run build && cd ..
 
+# Run frontend tests
+cd frontend && bun run test
+
 # Build and run
 cargo build --release
 ./target/release/bugs
