@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 pub struct Config {
     #[serde(default = "default_bind_address")]
     pub bind_address: String,
+    /// Public base URL of the web UI (for example `https://bugs.example.com`).
+    /// Used to build clickable event links in alert notifications. When empty,
+    /// alerts contain relative paths instead.
+    #[serde(default)]
+    pub public_url: String,
     #[serde(default = "default_database_path")]
     pub database_path: String,
     #[serde(default = "default_artifacts_dir")]
@@ -333,6 +338,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             bind_address: default_bind_address(),
+            public_url: String::new(),
             database_path: default_database_path(),
             artifacts_dir: default_artifacts_dir(),
             retention_days: default_retention_days(),
