@@ -270,7 +270,7 @@ impl BugsMcp {
         &self,
         Parameters(p): Parameters<EventIdParams>,
     ) -> Result<CallToolResult, ErrorData> {
-        let Json(event) = api::events::get_event(self.state(), Path(p.event_id))
+        let Json(event) = api::events::get_event(self.state(), Path(p.event_id.to_string()))
             .await
             .map_err(|s| http_error(s, "event"))?;
         json_result(&event)

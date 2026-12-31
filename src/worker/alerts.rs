@@ -198,6 +198,21 @@ fn level_color_hex(level: &str) -> String {
     format!("#{:06x}", level_color_int(level))
 }
 
+fn event_link(config: &Config, event_id: Option<&str>) -> Option<String> {
+    let event_id = event_id.map(str::trim).filter(|id| !id.is_empty())?;
+    let path = format!("/events/{event_id}");
+    let base = config.public_url.trim().trim_end_matches('/');
+    if base.is_empty() {
+        Some(path)
+    } else {
+        Some(format!("{base}{path}"))
+    }
+}
+
+fn is_absolute_url(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
 async fn send_webhook(
     url: &str,
     payload: &serde_json::Value,
@@ -222,6 +237,8 @@ async fn fire_action(
     let level = event.level.as_deref().unwrap_or("error");
     let title = fingerprint::derive_title(event);
     let env_text = event.environment.as_deref().unwrap_or("unknown");
+    let link = event_link(config, event.event_id.as_deref());
+    let absolute_link = link.as_deref().filter(|url| is_absolute_url(url));
 
     match action {
         AlertAction::Webhook { url } => {
@@ -230,6 +247,7 @@ async fn fire_action(
                 "project_id": project_id,
                 "issue_id": issue_id,
                 "event_id": event.event_id,
+                "event_url": link,
                 "level": level,
                 "title": title,
                 "message": event.message,
@@ -241,6 +259,17 @@ async fn fire_action(
         }
 
         AlertAction::Slack { webhook_url } => {
+            let mut context = vec![serde_json::json!({
+                "type": "mrkdwn",
+                "text": format!("Issue #{issue_id} | Project #{project_id}")
+            })];
+            if let Some(url) = absolute_link {
+                context.push(serde_json::json!({
+                    "type": "mrkdwn",
+                    "text": format!("<{url}|View event>")
+                }));
+            }
+
             let payload = serde_json::json!({
                 "attachments": [{
                     "color": level_color_hex(level),
@@ -254,12 +283,7 @@ async fn fire_action(
                         },
                         {
                             "type": "context",
-                            "elements": [
-                                {
-                                    "type": "mrkdwn",
-                                    "text": format!("Issue #{issue_id} | Project #{project_id}")
-                                }
-                            ]
+                            "elements": context
                         }
                     ]
                 }]
@@ -269,19 +293,31 @@ async fn fire_action(
         }
 
         AlertAction::Discord { webhook_url } => {
-            let payload = serde_json::json!({
-                "embeds": [{
-                    "title": title,
-                    "color": level_color_int(level),
-                    "fields": [
-                        { "name": "Rule", "value": rule_name, "inline": true },
-                        { "name": "Level", "value": level, "inline": true },
-                        { "name": "Environment", "value": env_text, "inline": true },
-                        { "name": "Issue", "value": format!("#{issue_id}"), "inline": true },
-                    ],
-                    "timestamp": event.timestamp,
-                }]
+            let mut fields = vec![
+                serde_json::json!({ "name": "Rule", "value": rule_name, "inline": true }),
+                serde_json::json!({ "name": "Level", "value": level, "inline": true }),
+                serde_json::json!({ "name": "Environment", "value": env_text, "inline": true }),
+                serde_json::json!({ "name": "Issue", "value": format!("#{issue_id}"), "inline": true }),
+            ];
+            if let Some(url) = absolute_link {
+                fields.push(serde_json::json!({
+                    "name": "Event",
+                    "value": format!("[View event]({url})"),
+                    "inline": false
+                }));
+            }
+
+            let mut embed = serde_json::json!({
+                "title": title,
+                "color": level_color_int(level),
+                "fields": fields,
+                "timestamp": event.timestamp,
             });
+            if let Some(url) = absolute_link {
+                embed["url"] = serde_json::json!(url);
+            }
+
+            let payload = serde_json::json!({ "embeds": [embed] });
 
             send_webhook(webhook_url, &payload).await
         }
@@ -299,6 +335,10 @@ async fn fire_action(
             };
 
             let subject = format!("[{}] {} - Issue #{}", level.to_uppercase(), title, issue_id);
+            let link_line = link
+                .as_deref()
+                .map(|url| format!("Event URL: {url}\n"))
+                .unwrap_or_default();
             let body = format!(
                 "Alert rule \"{}\" triggered\n\n\
                  Title: {}\n\
@@ -306,7 +346,8 @@ async fn fire_action(
                  Environment: {}\n\
                  Project ID: {}\n\
                  Issue ID: {}\n\
-                 Event ID: {}\n",
+                 Event ID: {}\n\
+                 {}",
                 rule_name,
                 title,
                 level,
@@ -314,6 +355,7 @@ async fn fire_action(
                 project_id,
                 issue_id,
                 event.event_id.as_deref().unwrap_or("unknown"),
+                link_line,
             );
 
             use lettre::{
@@ -356,13 +398,18 @@ async fn fire_action(
         }
 
         AlertAction::LogFile { path } => {
+            let link_text = link
+                .as_deref()
+                .map(|url| format!(" url={url}"))
+                .unwrap_or_default();
             let line = format!(
-                "[{}] Alert '{}' fired: project={} issue={} event={}\n",
+                "[{}] Alert '{}' fired: project={} issue={} event={}{}\n",
                 now_iso(),
                 rule_name,
                 project_id,
                 issue_id,
                 event.event_id.as_deref().unwrap_or("unknown"),
+                link_text,
             );
 
             let path = path.clone();

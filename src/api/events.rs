@@ -132,15 +132,22 @@ pub(crate) async fn latest_event(
 
 pub(crate) async fn get_event(
     State(state): State<AppState>,
-    Path(id): Path<i64>,
+    Path(id): Path<String>,
 ) -> Result<Json<Event>, StatusCode> {
-    sqlx::query_as("SELECT * FROM events WHERE id = ?")
-        .bind(id)
-        .fetch_optional(state.db.reader())
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map(Json)
-        .ok_or(StatusCode::NOT_FOUND)
+    let event: Option<Event> = (if let Ok(row_id) = id.parse::<i64>() {
+        sqlx::query_as("SELECT * FROM events WHERE id = ?")
+            .bind(row_id)
+            .fetch_optional(state.db.reader())
+            .await
+    } else {
+        sqlx::query_as("SELECT * FROM events WHERE event_id = ? ORDER BY id DESC LIMIT 1")
+            .bind(&id)
+            .fetch_optional(state.db.reader())
+            .await
+    })
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    event.map(Json).ok_or(StatusCode::NOT_FOUND)
 }
 
 async fn list_event_attachments(

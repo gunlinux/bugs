@@ -56,6 +56,9 @@ docker run -p 9000:9000 -v bugs-data:/data bugs
 # Build frontend
 cd frontend && bun install --frozen-lockfile && bun run build && cd ..
 
+# Run frontend tests
+cd frontend && bun run test
+
 # Build and run
 cargo build --release
 ./target/release/bugs
@@ -76,6 +79,7 @@ Configuration is loaded from (highest precedence first):
 | Variable | TOML key | Default | Description |
 |----------|----------|---------|-------------|
 | `BUGS_BIND_ADDRESS` | `bind_address` | `0.0.0.0:9000` | Listen address |
+| `BUGS_PUBLIC_URL` | `public_url` | *(empty)* | Public base URL of the web UI (e.g. `https://bugs.example.com`), used to build clickable event links in alert notifications |
 | `BUGS_DATABASE_PATH` | `database_path` | `./data/bugs.db` | SQLite database path |
 | `BUGS_ARTIFACTS_DIR` | `artifacts_dir` | `./data/artifacts` | Release file storage |
 | `BUGS_RETENTION_DAYS` | `retention_days` | `90` | Days to keep events |
